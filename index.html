@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Piyasa Asistanı</title>
+<style>
+:root{--bg:#000;--card:#0e1016;--line:#222633;--chip:#1b1f2b;--tx:#f2f3f6;--mut:#8a8fa0;--ac:#8aa4ff;--err:#f87171;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:max(14px,env(safe-area-inset-top)) 16px 120px;max-width:720px;margin:auto}
+.search{display:flex;gap:8px;background:var(--chip);border-radius:28px;padding:6px 6px 6px 18px;margin-bottom:18px}
+.search input{flex:1;background:none;border:0;color:var(--tx);font-size:16px;outline:0;min-width:0}
+h1{font-size:26px;letter-spacing:-.3px;margin:6px 0 4px}
+h2{font-size:21px;margin:26px 0 10px;letter-spacing:-.2px}
+h3{font-size:17px}h4{font-size:15px;margin:12px 0 2px;color:var(--ac)}
+small,.mut{color:var(--mut);font-size:13px}
+.sub{color:var(--mut);font-size:14px;margin-bottom:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.out{font-size:15px;overflow-wrap:anywhere}.out ul{padding-left:18px;margin:6px 0}.out li{margin:4px 0}
+button,select,input{font:inherit}
+button{background:var(--ac);color:#0a0d18;border:0;border-radius:20px;padding:8px 16px;font-weight:600;cursor:pointer;white-space:nowrap}
+button.ghost{background:var(--chip);color:var(--tx)}
+input,select{background:var(--chip);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:10px 12px;width:100%;margin:4px 0}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.chip{background:var(--chip);color:var(--tx);font-weight:500;padding:9px 16px}
+.chip.on{background:var(--tx);color:#000}
+a{color:var(--mut);font-size:13px;text-decoration:underline;cursor:pointer}
+.err{color:var(--err)}
+.note{color:var(--mut);font-size:12.5px;margin-top:22px}
+nav{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));max-width:696px;margin:auto;display:flex;background:rgba(24,27,38,.92);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:30px;padding:6px}
+nav button{flex:1;background:none;color:var(--mut);padding:11px 2px;font-size:13.5px;border-radius:24px}
+nav button.on{background:#000;color:var(--tx)}
+.li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none}
+.mid{flex:1;min-width:0}.mid b{display:block;font-size:17px}.mid small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{background:var(--chip);color:var(--tx);width:38px;height:38px;padding:0;border-radius:50%;font-size:18px;flex:none}
+.ic.on{background:var(--tx);color:#000}
+</style>
+</head>
+<body>
+<div class="search"><input id="q" placeholder="Şirket, hisse kodu veya sektör ara" enterkeyhint="search" autocomplete="off" autocapitalize="off"><button class="ghost" id="qx" onclick="clearQ()" style="display:none">✕</button></div>
+<main id="v"></main>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s);
+const S={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let tab='home',sel=0,msel=-1,nb=0,mk='US',hz=0,qs='',P={},hold=S.get('hold',[]),watch=S.get('watch',[]),flt='all',pt=0,back='home',prev='home',cur=null,L={};
+const TABS=[['home','Keşfet'],['port','Portföyüm'],['mkt','Piyasalar'],['fut','Gelecek'],['set','Ayarlar']];
+const DM='gemini-3.8-flash';
+const SEC=['Savunma sanayi','Yapay zeka depolama','Yarı iletken','Güç ve şebeke','Siber güvenlik','Robotik','Uzay ve havacılık','Sağlık ve biyoteknoloji','İlaç ve obezite tedavisi','Nükleer ve uranyum','Petrol ve doğalgaz','Yenilenebilir enerji','Elektrikli araç ve batarya','Bulut ve yazılım','Ödeme ve fintech','Bankacılık','Madencilik ve nadir elementler','Perakende ve tüketim'];
+const MK={TR:'Borsa İstanbul',US:'Amerika',EU:'Avrupa'};
+const HZ=['1-3 yıl','5-10 yıl'];
+const SYS="Sen Türkçe yazan bir piyasa araştırma asistanısın. Güncel bilgi için web aramasını kullan. Yatırım tavsiyesi verme: al, sat, tut deme. Potansiyeli, riskleri, senaryoları ve nelerin takip edilmesi gerektiğini anlat. Kısa, net ve madde işaretli yaz. Emin olmadığın veya güncel doğrulayamadığın bilgiyi belirt. Haber ve rakamlarda tarih ver.";
+const today=()=>new Date().toLocaleDateString('tr',{dateStyle:'long'});
+const hs=()=>hold.map(h=>h.t+' ('+h.m+')').join(', ')||'yok';
+const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const md=t=>esc(t).replace(/^#{1,2} (.*)$/gm,'<h3>$1</h3>').replace(/^### (.*)$/gm,'<h4>$1</h4>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^\s*[*-] (.*)$/gm,'<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g,m=>'<ul>'+m+'</ul>').replace(/\n{2,}/g,'<br>');
+const ts=d=>'<p class="mut" style="margin-top:10px">Son analiz: '+new Date(d).toLocaleString('tr')+'</p>';
+const cid=s=>s.replace(/\W/g,'_');
+
+async function gem(p){
+  const key=S.get('key',''),model=S.get('model',DM);
+  if(!key)throw new Error('Önce Ayarlar sekmesinden Gemini API anahtarını gir.');
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(Object.assign({systemInstruction:{parts:[{text:SYS}]},contents:[{parts:[{text:p}]}]},S.get('srch',true)?{tools:[{google_search:{}}]}:{}))});
+  const j=await r.json();
+  if(!r.ok)throw new Error((j.error&&j.error.message)||('Hata '+r.status));
+  const t=((j.candidates&&j.candidates[0]&&j.candidates[0].content.parts)||[]).map(x=>x.text||'').join('');
+  if(!t)throw new Error('Boş yanıt geldi, tekrar dene.');
+  return t;
+}
+async function run(i,f){
+  const g=()=>$('#'+i),c=S.get('c_'+i,null),W='<p class="mut">Analiz hazırlanıyor, güncel kaynaklar taranıyor…</p>';
+  if(!g())return;
+  if(L[i]){g().innerHTML=W;return}
+  if(!f){g().innerHTML=c?md(c.t)+ts(c.d):'<p class="mut">Henüz analiz yok. “Analiz et” düğmesine dokun.</p>';return}
+  L[i]=1;g().innerHTML=W;const p=P[i];
+  try{const t=await gem(p);S.set('c_'+i,{t,d:Date.now()});L[i]=0;if(g())g().innerHTML=md(t)+ts(Date.now())}
+  catch(e){L[i]=0;if(g())g().innerHTML='<p class="err">'+esc(e.message)+'</p>'}
+}
+function sec(title,i,p){P[i]=p;return '<div class="card"><div class="row"><h3>'+title+'</h3><button onclick="run(\''+i+'\',true)">Analiz et</button></div><div id="'+i+'" class="out"></div></div>'}
+function chips(arr,cur,fn){return '<div class="chips">'+arr.map((s,k)=>'<button class="chip '+(cur===k?'on':'')+'" onclick="'+fn(k)+'">'+s+'</button>').join('')+'</div>'}
+
+
+const EX={N:'NYSE',Q:'NASDAQ',A:'NYSE Arca',P:'Euronext Paris',AMS:'Euronext Amsterdam',X:'XETRA',L:'LSE',S:'Nasdaq Stockholm',C:'Nasdaq Copenhagen',M:'Borsa Italiana',SW:'SIX Swiss',MC:'BME Madrid',OS:'Oslo Børs'};
+const RAW={TR:`ASELS|Aselsan|Savunma
+SDTTR|SDT Uzay ve Savunma|Savunma
+OTKAR|Otokar|Savunma
+THYAO|Türk Hava Yolları|Havacılık
+PGSUS|Pegasus|Havacılık
+TAVHL|TAV Havalimanları|Havacılık
+ASTOR|Astor Enerji|Güç ve şebeke
+EUPWR|Europower Enerji|Güç ve şebeke
+GESAN|Girişim Elektrik|Güç ve şebeke
+ODAS|Odaş Elektrik|Enerji
+KONTR|Kontrolmatik|Enerji
+AKSEN|Aksa Enerji|Enerji
+ENJSA|Enerjisa|Enerji
+SMRTG|Smart Güneş Enerjisi|Yenilenebilir enerji
+ALFAS|Alfa Solar Enerji|Yenilenebilir enerji
+CWENE|CW Enerji|Yenilenebilir enerji
+MIATK|Mia Teknoloji|Yazılım
+LOGO|Logo Yazılım|Yazılım
+ARDYZ|Ard Grup Bilişim|Yazılım
+PENTA|Penta Teknoloji|Teknoloji
+EREGL|Ereğli Demir Çelik|Demir çelik
+KRDMD|Kardemir|Demir çelik
+KCHOL|Koç Holding|Holding
+SAHOL|Sabancı Holding|Holding
+DOHOL|Doğan Holding|Holding
+ALARK|Alarko Holding|Holding
+GARAN|Garanti BBVA|Bankacılık
+AKBNK|Akbank|Bankacılık
+ISCTR|İş Bankası|Bankacılık
+YKBNK|Yapı Kredi|Bankacılık
+HALKB|Halkbank|Bankacılık
+VAKBN|Vakıfbank|Bankacılık
+BIMAS|BİM Mağazalar|Perakende
+MGROS|Migros|Perakende
+SOKM|Şok Marketler|Perakende
+ULKER|Ülker|Gıda
+AEFES|Anadolu Efes|Gıda
+CCOLA|Coca-Cola İçecek|Gıda
+TUPRS|Tüpraş|Petrol ve doğalgaz
+PETKM|Petkim|Kimya
+SASA|Sasa Polyester|Kimya
+HEKTS|Hektaş|Kimya
+GUBRF|Gübretaş|Kimya
+SISE|Şişecam|Sanayi
+FROTO|Ford Otosan|Otomotiv
+TOASO|Tofaş|Otomotiv
+DOAS|Doğuş Otomotiv|Otomotiv
+ARCLK|Arçelik|Dayanıklı tüketim
+VESTL|Vestel|Dayanıklı tüketim
+TCELL|Turkcell|Telekom
+TTKOM|Türk Telekom|Telekom
+ENKAI|Enka İnşaat|İnşaat
+TKFEN|Tekfen|İnşaat
+EKGYO|Emlak Konut|Gayrimenkul
+ISMEN|İş Yatırım|Finans`,
+US:`NVDA|NVIDIA|Q|Yarı iletken
+AVGO|Broadcom|Q|Yarı iletken
+AMD|AMD|Q|Yarı iletken
+INTC|Intel|Q|Yarı iletken
+QCOM|Qualcomm|Q|Yarı iletken
+TSM|TSMC|N|Yarı iletken
+MU|Micron|Q|Depolama ve hafıza
+WDC|Western Digital|Q|Depolama ve hafıza
+STX|Seagate|Q|Depolama ve hafıza
+SNDK|Sandisk|Q|Depolama ve hafıza
+PSTG|Pure Storage|N|Depolama
+NTAP|NetApp|Q|Depolama
+MSFT|Microsoft|Q|Yazılım
+AAPL|Apple|Q|Teknoloji
+AMZN|Amazon|Q|Bulut ve perakende
+GOOGL|Alphabet|Q|Teknoloji
+META|Meta Platforms|Q|Teknoloji
+TSLA|Tesla|Q|Elektrikli araç
+ORCL|Oracle|N|Bulut ve yazılım
+CRM|Salesforce|N|Yazılım
+SNOW|Snowflake|N|Bulut ve yazılım
+PLTR|Palantir|Q|Yazılım
+IBM|IBM|N|Teknoloji
+NFLX|Netflix|Q|Medya
+ASTS|AST SpaceMobile|Q|Uzay
+RKLB|Rocket Lab|Q|Uzay
+LMT|Lockheed Martin|N|Savunma
+RTX|RTX|N|Savunma
+NOC|Northrop Grumman|N|Savunma
+GD|General Dynamics|N|Savunma
+LHX|L3Harris|N|Savunma
+KTOS|Kratos|Q|Savunma
+AVAV|AeroVironment|Q|Savunma
+CRWD|CrowdStrike|Q|Siber güvenlik
+PANW|Palo Alto Networks|Q|Siber güvenlik
+ZS|Zscaler|Q|Siber güvenlik
+NET|Cloudflare|N|Siber güvenlik
+FTNT|Fortinet|Q|Siber güvenlik
+OKTA|Okta|Q|Siber güvenlik
+S|SentinelOne|N|Siber güvenlik
+GEV|GE Vernova|N|Güç ve şebeke
+VRT|Vertiv|N|Güç ve şebeke
+ETN|Eaton|N|Güç ve şebeke
+PWR|Quanta Services|N|Güç ve şebeke
+FLNC|Fluence Energy|Q|Güç ve şebeke
+EOSE|Eos Energy|Q|Güç ve şebeke
+IREN|Iris Energy|Q|Yapay zeka altyapısı
+CEG|Constellation Energy|Q|Enerji
+VST|Vistra|N|Enerji
+SMR|NuScale Power|N|Nükleer
+OKLO|Oklo|N|Nükleer
+CCJ|Cameco|N|Nükleer
+ENPH|Enphase|Q|Yenilenebilir enerji
+FSLR|First Solar|Q|Yenilenebilir enerji
+NEE|NextEra Energy|N|Yenilenebilir enerji
+XOM|ExxonMobil|N|Petrol ve doğalgaz
+CVX|Chevron|N|Petrol ve doğalgaz
+LLY|Eli Lilly|N|İlaç
+NVO|Novo Nordisk|N|İlaç
+JNJ|Johnson & Johnson|N|İlaç
+ISRG|Intuitive Surgical|Q|Sağlık ve robotik
+VRTX|Vertex|Q|Biyoteknoloji
+SYM|Symbotic|Q|Robotik
+TER|Teradyne|Q|Robotik
+V|Visa|N|Ödeme
+MA|Mastercard|N|Ödeme
+PYPL|PayPal|Q|Ödeme
+JPM|JPMorgan Chase|N|Bankacılık
+GS|Goldman Sachs|N|Bankacılık
+MP|MP Materials|N|Madencilik ve nadir elementler
+FCX|Freeport-McMoRan|N|Madencilik
+COST|Costco|Q|Perakende
+AS|Amer Sports|N|Tüketim
+VOO|Vanguard S&P 500 ETF|A|ETF
+QQQ|Invesco QQQ|Q|ETF
+VT|Vanguard Total World ETF|A|ETF
+SPY|SPDR S&P 500 ETF|A|ETF`,
+EU:`ASML|ASML Holding|AMS|Yarı iletken
+IFX|Infineon|X|Yarı iletken
+STMPA|STMicroelectronics|P|Yarı iletken
+SAP|SAP|X|Yazılım
+SIE|Siemens|X|Sanayi
+ENR|Siemens Energy|X|Güç ve şebeke
+SU|Schneider Electric|P|Güç ve şebeke
+LR|Legrand|P|Güç ve şebeke
+PRY|Prysmian|M|Güç ve şebeke
+ABBN|ABB|SW|Robotik ve sanayi
+RHM|Rheinmetall|X|Savunma
+HAG|Hensoldt|X|Savunma
+HO|Thales|P|Savunma
+SAAB-B|Saab|S|Savunma
+BA.|BAE Systems|L|Savunma
+LDO|Leonardo|M|Savunma
+KOG|Kongsberg Gruppen|OS|Savunma
+AIR|Airbus|P|Havacılık
+SAF|Safran|P|Havacılık
+RR.|Rolls-Royce|L|Havacılık
+NOVO-B|Novo Nordisk|C|İlaç
+ROG|Roche|SW|İlaç
+NOVN|Novartis|SW|İlaç
+TTE|TotalEnergies|P|Petrol ve doğalgaz
+SHEL|Shell|L|Petrol ve doğalgaz
+IBE|Iberdrola|MC|Yenilenebilir enerji
+ENEL|Enel|M|Enerji
+ADYEN|Adyen|AMS|Ödeme
+ALV|Allianz|X|Sigorta
+MC|LVMH|P|Lüks
+RMS|Hermès|P|Lüks
+NESN|Nestlé|SW|Gıda
+RACE|Ferrari|M|Otomotiv
+BMW|BMW|X|Otomotiv`};
+const US2=`BRK.B|Berkshire Hathaway|N|Finans
+WMT|Walmart|ABD|Perakende
+UNH|UnitedHealth|N|Sağlık
+HD|Home Depot|N|Perakende
+PG|Procter & Gamble|N|Tüketim
+KO|Coca-Cola|N|Gıda
+PEP|PepsiCo|Q|Gıda
+ABBV|AbbVie|N|İlaç
+MRK|Merck|N|İlaç
+PFE|Pfizer|N|İlaç
+TMO|Thermo Fisher|N|Sağlık
+ABT|Abbott|N|Sağlık
+DHR|Danaher|N|Sağlık
+AMGN|Amgen|Q|Biyoteknoloji
+GILD|Gilead|Q|Biyoteknoloji
+REGN|Regeneron|Q|Biyoteknoloji
+MRNA|Moderna|Q|Biyoteknoloji
+BMY|Bristol Myers Squibb|N|İlaç
+BSX|Boston Scientific|N|Sağlık
+SYK|Stryker|N|Sağlık
+MDT|Medtronic|N|Sağlık
+CVS|CVS Health|N|Sağlık
+BAC|Bank of America|N|Bankacılık
+WFC|Wells Fargo|N|Bankacılık
+C|Citigroup|N|Bankacılık
+MS|Morgan Stanley|N|Bankacılık
+AXP|American Express|N|Ödeme
+BLK|BlackRock|N|Finans
+SCHW|Charles Schwab|N|Finans
+SPGI|S&P Global|N|Finans
+CB|Chubb|N|Sigorta
+COIN|Coinbase|Q|Kripto
+HOOD|Robinhood|Q|Finans
+MCD|McDonald's|N|Tüketim
+NKE|Nike|N|Tüketim
+SBUX|Starbucks|Q|Tüketim
+DIS|Disney|N|Medya
+CMCSA|Comcast|Q|Medya
+T|AT&T|N|Telekom
+VZ|Verizon|N|Telekom
+TMUS|T-Mobile US|Q|Telekom
+CSCO|Cisco|Q|Ağ ve teknoloji
+ANET|Arista Networks|N|Ağ ve teknoloji
+ADBE|Adobe|Q|Yazılım
+NOW|ServiceNow|N|Yazılım
+INTU|Intuit|Q|Yazılım
+SHOP|Shopify|ABD|Yazılım
+ACN|Accenture|N|Hizmet
+AMAT|Applied Materials|Q|Yarı iletken
+LRCX|Lam Research|Q|Yarı iletken
+KLAC|KLA|Q|Yarı iletken
+TXN|Texas Instruments|Q|Yarı iletken
+ADI|Analog Devices|Q|Yarı iletken
+ARM|Arm Holdings|Q|Yarı iletken
+MRVL|Marvell|Q|Yarı iletken
+SMCI|Super Micro Computer|Q|Sunucu ve altyapı
+DELL|Dell Technologies|N|Sunucu ve altyapı
+CRWV|CoreWeave|Q|Yapay zeka altyapısı
+UBER|Uber|N|Teknoloji
+BKNG|Booking Holdings|Q|Seyahat
+ABNB|Airbnb|Q|Seyahat
+LOW|Lowe's|N|Perakende
+TGT|Target|N|Perakende
+TJX|TJX|N|Perakende
+CAT|Caterpillar|N|Sanayi
+DE|Deere|N|Sanayi
+HON|Honeywell|Q|Sanayi
+GE|GE Aerospace|N|Havacılık
+BA|Boeing|N|Havacılık
+UPS|UPS|N|Lojistik
+UNP|Union Pacific|N|Lojistik
+LIN|Linde|Q|Kimya
+COP|ConocoPhillips|N|Petrol ve doğalgaz
+SLB|SLB|N|Petrol ve doğalgaz
+OXY|Occidental|N|Petrol ve doğalgaz
+F|Ford|N|Otomotiv
+GM|General Motors|N|Otomotiv
+DUK|Duke Energy|N|Enerji
+SO|Southern Company|N|Enerji
+AMT|American Tower|N|Gayrimenkul
+PLD|Prologis|N|Gayrimenkul
+NEM|Newmont|N|Madencilik`;
+const EU2=`AZN|AstraZeneca|L|İlaç
+GSK|GSK|L|İlaç
+HSBA|HSBC|L|Bankacılık
+BARC|Barclays|L|Bankacılık
+LLOY|Lloyds Banking Group|L|Bankacılık
+NWG|NatWest Group|L|Bankacılık
+ULVR|Unilever|L|Gıda
+DGE|Diageo|L|Gıda
+BATS|British American Tobacco|L|Tüketim
+BP.|BP|L|Petrol ve doğalgaz
+RIO|Rio Tinto|L|Madencilik
+GLEN|Glencore|L|Madencilik
+AAL|Anglo American|L|Madencilik
+REL|RELX|L|Medya ve veri
+LSEG|London Stock Exchange Group|L|Finans
+NG.|National Grid|L|Güç ve şebeke
+SSE|SSE|L|Enerji
+VOD|Vodafone|L|Telekom
+TSCO|Tesco|L|Perakende
+OR|L'Oréal|P|Tüketim
+EL|EssilorLuxottica|P|Sağlık
+AI|Air Liquide|P|Kimya
+BNP|BNP Paribas|P|Bankacılık
+GLE|Société Générale|P|Bankacılık
+ACA|Crédit Agricole|P|Bankacılık
+CS|AXA|P|Sigorta
+SAN|Sanofi|P|İlaç
+DG|Vinci|P|İnşaat
+ENGI|Engie|P|Enerji
+KER|Kering|P|Lüks
+CAP|Capgemini|P|Yazılım ve hizmet
+DSY|Dassault Systèmes|P|Yazılım
+STLAP|Stellantis|P|Otomotiv
+RI|Pernod Ricard|P|Gıda
+SGO|Saint-Gobain|P|Sanayi
+ML|Michelin|P|Otomotiv
+ORA|Orange|P|Telekom
+DTE|Deutsche Telekom|X|Telekom
+MUV2|Munich Re|X|Sigorta
+DBK|Deutsche Bank|X|Bankacılık
+CBK|Commerzbank|X|Bankacılık
+DHL|DHL Group|X|Lojistik
+MBG|Mercedes-Benz|X|Otomotiv
+VOW3|Volkswagen|X|Otomotiv
+BAS|BASF|X|Kimya
+BAYN|Bayer|X|İlaç
+ADS|Adidas|X|Tüketim
+EOAN|E.ON|X|Enerji
+RWE|RWE|X|Enerji
+HEI|Heidelberg Materials|X|Malzeme
+INGA|ING Groep|AMS|Bankacılık
+PRX|Prosus|AMS|Teknoloji
+HEIA|Heineken|AMS|Gıda
+AD|Ahold Delhaize|AMS|Perakende
+PHIA|Philips|AMS|Sağlık
+ASM|ASM International|AMS|Yarı iletken
+BESI|BE Semiconductor|AMS|Yarı iletken
+WKL|Wolters Kluwer|AMS|Medya ve veri
+UCG|UniCredit|M|Bankacılık
+ISP|Intesa Sanpaolo|M|Bankacılık
+G|Generali|M|Sigorta
+BBVA|BBVA|MC|Bankacılık
+ITX|Inditex|MC|Perakende
+VOLV-B|Volvo|S|Sanayi
+ATCO-A|Atlas Copco|S|Sanayi
+SAND|Sandvik|S|Sanayi
+ASSA-B|Assa Abloy|S|Sanayi
+ERIC-B|Ericsson|S|Telekom ekipmanı
+INVE-B|Investor AB|S|Holding
+SEB-A|SEB|S|Bankacılık
+HM-B|H&M|S|Perakende
+DSV|DSV|C|Lojistik
+ORSTED|Ørsted|C|Yenilenebilir enerji
+VWS|Vestas|C|Yenilenebilir enerji
+EQNR|Equinor|OS|Petrol ve doğalgaz
+NHY|Norsk Hydro|OS|Madencilik
+ZURN|Zurich Insurance|SW|Sigorta
+UBSG|UBS|SW|Bankacılık
+CFR|Richemont|SW|Lüks
+SIKA|Sika|SW|Malzeme
+LONN|Lonza|SW|Sağlık
+HOLN|Holcim|SW|Malzeme
+GIVN|Givaudan|SW|Kimya
+ALC|Alcon|SW|Sağlık
+SREN|Swiss Re|SW|Sigorta`;
+RAW.US+='\n'+US2;RAW.EU+='\n'+EU2;
+const TR2=`A1CAP|A1 Capital Yatırım
+ACSEL|Acıpayam Selüloz
+ADEL|Adel Kalemcilik
+ADESE|Adese Gayrimenkul
+ADGYO|Adra GMYO
+AFYON|Afyon Çimento
+AGESA|Agesa Hayat Emeklilik
+AGHOL|Anadolu Grubu Holding
+AGYO|Atakule GMYO
+AHGAZ|Ahlatcı Doğalgaz
+AKCNS|Akçansa
+AKENR|Ak Enerji
+AKFGY|Akfen GMYO
+AKFYE|Akfen Yenilenebilir Enerji
+AKGRT|Aksigorta
+AKMGY|Akmerkez GMYO
+AKSA|Aksa Akrilik
+AKSGY|Akiş GMYO
+AKSUE|Aksu Enerji
+AKYHO|Akdeniz Yatırım Holding
+ALBRK|Albaraka Türk
+ALCAR|Alarko Carrier
+ALCTL|Alcatel Lucent Teletaş
+ALGYO|Alarko GMYO
+ALKA|Alkim Kağıt
+ALKIM|Alkim Kimya
+ALMAD|Altınyağ Madencilik ve Enerji
+ANELE|Anel Elektrik
+ANGEN|Anatolia Tanı ve Biyoteknoloji
+ANHYT|Anadolu Hayat Emeklilik
+ANSGR|Anadolu Sigorta
+ARASE|Doğu Aras Enerji
+ARENA|Arena Bilgisayar
+ARSAN|Arsan Tekstil
+ARZUM|Arzum Ev Aletleri
+ASGYO|Asce GMYO
+ASUZU|Anadolu Isuzu
+ATAGY|Ata GMYO
+ATAKP|Atakey Patates
+ATATP|ATP Yazılım
+ATEKS|Akın Tekstil
+AVGYO|Avrasya GMYO
+AVHOL|Avrupa Yatırım Holding
+AVOD|A.V.O.D Gıda ve Tarım
+AVTUR|Avrasya Petrol ve Turizm
+AYCES|Altınyunus Çeşme
+AYDEM|Aydem Enerji
+AYEN|Ayen Enerji
+AYES|Ayes Çelik Hasır ve Çit
+AYGAZ|Aygaz
+AZTEK|Aztek Teknoloji
+BAGFS|Bagfaş
+BAKAB|Bak Ambalaj
+BALAT|Balatacılar Balatacılık
+BANVT|Banvit
+BARMA|Barem Ambalaj
+BASCM|Baştaş Başkent Çimento
+BASGZ|Başkent Doğalgaz GMYO
+BAYRK|Bayrak Taban Sanayi
+BERA|Bera Holding
+BEYAZ|Beyaz Filo
+BFREN|Bosch Fren Sistemleri
+BIENY|Bien Yapı Ürünleri
+BIGCH|Büyük Şefler Bigchefs
+BIOEN|Biotrend Çevre ve Enerji
+BIZIM|Bizim Mağazaları
+BJKAS|Beşiktaş Futbol Yatırım
+BLCYT|Bilici Yatırım
+BMSCH|BMS Çelik Hasır
+BMSTL|BMS Birleşik Metal
+BNTAS|Bantaş Ambalaj
+BOBET|Boğaziçi Beton Sanayi
+BORLS|Borlease Otomotiv
+BOSSA|Bossa
+BRISA|Brisa
+BRKSN|Berkosan Yalıtım
+BRKVY|Birikim Varlık Yönetim
+BRLSM|Birleşim Mühendislik
+BRSAN|Borusan Boru Sanayi
+BRYAT|Borusan Yatırım Pazarlama
+BSOKE|Batısöke Çimento
+BTCIM|Batı Çimento
+BUCIM|Bursa Çimento
+BURCE|Burçelik
+BURVA|Burçelik Vana
+BVSAN|Bülbüloğlu Vinç
+BYDNR|Baydöner Restoranları
+CANTE|Can2 Termik
+CELHA|Çelik Halat
+CEMAS|Çemaş Döküm
+CEMTS|Çemtaş
+CEOEM|CEO Event Medya
+CIMSA|Çimsa
+CLEBI|Çelebi
+CMBTN|Çimbeton
+CMENT|Çimentaş
+CONSE|Consus Enerji
+COSMO|Cosmos Yatırım Holding
+CRDFA|Creditwest Faktoring
+CRFSA|CarrefourSA
+CUSAN|Çuhadaroğlu Metal
+CVKMD|CVK Maden
+DAGHL|Dagi Yatırım Holding
+DAGI|Dagi Giyim
+DAPGM|DAP Gayrimenkul
+DARDL|Dardanel
+DENGE|Denge Holding
+DERHL|Derluks Yatırım Holding
+DERIM|Derimod
+DESA|Desa Deri
+DESPC|Despec Bilgisayar
+DEVA|Deva Holding
+DGATE|Datagate Bilgisayar
+DGGYO|Doğuş GMYO
+DGNMO|Doğanlar Mobilya
+DITAS|Ditaş Doğan
+DMRGD|DMR Ünlü Mamuller
+DMSAS|Demisaş Döküm
+DNISI|Dinamik Isı Makina Yalıtım
+DOBUR|Doğan Burda
+DOCO|DO&CO
+DOFER|Dofer Yapı Malzemeleri
+DOGUB|Doğusan
+DOKTA|Doktaş Dökümcülük
+DURDO|Duran Doğan Basım
+DYOBY|DYO Boya
+DZGYO|Deniz GMYO
+EBEBK|Ebebek Mağazacılık
+ECILC|Eczacıbaşı İlaç
+ECZYT|Eczacıbaşı Yatırım
+EDATA|E-Data Teknoloji
+EDIP|Edip Gayrimenkul
+EGEEN|Ege Endüstri
+EGEPO|Nasmed Egepol
+EGGUB|Ege Gübre
+EGPRO|Ege Profil
+EGSER|Ege Seramik
+EKSUN|Eksun Gıda
+ELITE|Elite Naturel Organik Gıda
+EMKEL|Emek Elektrik
+ENERY|Enerya Enerji
+ENSRI|Ensari Deri
+EPLAS|Egeplast
+ERBOS|Erbosan
+ERCB|Erciyas Çelik Boru
+ERSU|Ersu Gıda
+ESCAR|Escar Filo
+ESCOM|Escort Teknoloji
+ESEN|Esenboğa Elektrik
+ETILR|Etiler Gıda
+EUHOL|Euro Yatırım Holding
+EUREN|Europen Endüstri
+EYGYO|EYG GMYO
+FADE|Fade Gıda
+FENER|Fenerbahçe Futbol
+FLAP|Flap Kongre Toplantı Hizmetleri
+FMIZP|F-M İzmit Piston
+FONET|Fonet Bilgi Teknolojileri
+FORMT|Formet Metal ve Cam
+FORTE|Forte Bilgi İletişim
+FRIGO|Frigo-Pak Gıda
+FZLGY|Fuzul GMYO
+GARFA|Garanti Faktoring
+GEDIK|Gedik Yatırım
+GEDZA|Gediz Ambalaj
+GENIL|Gen İlaç
+GENTS|Gentaş
+GEREL|Gersan Elektrik
+GIPTA|Gipta Ofis Kırtasiye
+GLBMD|Global Menkul Değerler
+GLCVY|Gelecek Varlık Yönetimi
+GLRYH|Güler Yatırım Holding
+GLYHO|Global Yatırım Holding
+GMTAS|Gimat Mağazacılık
+GOKNR|Göknur Gıda
+GOLTS|Göltaş Çimento
+GOODY|Goodyear
+GOZDE|Gözde Girişim
+GRSEL|Gür-Sel Turizm Taşımacılık
+GRTRK|Grainturk Tarım
+GSDDE|GSD Denizcilik
+GSDHO|GSD Holding
+GSRAY|Galatasaray Sportif
+GWIND|Galata Wind Enerji
+GZNMI|Gezinomi Seyahat
+HATEK|Hatay Tekstil
+HATSN|Hatsan Gemi
+HDFGS|Hedef Girişim
+HEDEF|Hedef Holding
+HKTM|Hidropar Hareket Kontrol
+HLGYO|Halk GMYO
+HTTBT|Hitit Bilgisayar
+HUBVC|Hub Girişim
+HUNER|Hun Yenilenebilir Enerji
+HURGZ|Hürriyet Gazetecilik
+ICBCT|ICBC Turkey Bank
+ICUGS|ICU Girişim
+IDEAS|İdeal Finansal Teknolojiler
+IDGYO|İdealist GMYO
+IEYHO|Işıklar Enerji Yapı Holding
+IHAAS|İhlas Haber Ajansı
+IHEVA|İhlas Ev Aletleri
+IHGZT|İhlas Gazetecilik
+IHLAS|İhlas Holding
+IHLGM|İhlas Gayrimenkul
+IHYAY|İhlas Yayın Holding
+IMASM|İmaş Makina
+INDES|İndeks Bilgisayar
+INFO|Info Yatırım
+INGRM|Ingram Bilişim
+INTEM|İntema
+INVEO|Inveo Yatırım Holding
+INVES|Investco Holding
+IPEKE|İpek Doğal Enerji
+ISBIR|İşbir Holding
+ISDMR|İskenderun Demir Çelik
+ISFIN|İş Finansal Kiralama
+ISGSY|İş Girişim
+ISGYO|İş GMYO
+ISKPL|Işık Plastik
+ISSEN|İşbir Sentetik Dokuma
+IZENR|İzdemir Enerji
+IZFAS|İzmir Fırça
+IZINV|İz Yatırım Holding
+IZMDC|İzmir Demir Çelik
+JANTS|Jantsa Jant Sanayi
+KAPLM|Kaplamin
+KAREL|Karel Elektronik
+KARSN|Karsan Otomotiv
+KARTN|Kartonsan
+KARYE|Kartal Yenilenebilir Enerji
+KATMR|Katmerciler Ekipman
+KAYSE|Kayseri Şeker Fabrikası
+KCAER|Kocaer Çelik
+KERVT|Kerevitaş Gıda
+KFEIN|Kafein Yazılım
+KGYO|Koray GMYO
+KIMMR|Kim Market Ersan Alışveriş
+KLGYO|Kiler GMYO
+KLKIM|Kalekim Kimyevi Maddeler
+KLMSN|Klimasan Klima
+KLRHO|Kiler Holding
+KLSER|Kaleseramik
+KLSYN|Koleksiyon Mobilya
+KMPUR|Kimteks Poliüretan
+KNFRT|Konfrut Gıda
+KONKA|Konya Kağıt
+KONYA|Konya Çimento
+KOPOL|Koza Polyester
+KORDS|Kordsa Teknik Tekstil
+KOZAA|Koza Madencilik
+KOZAL|Koza Altın
+KRGYO|Körfez GMYO
+KRONT|Kron Teknoloji
+KRPLS|Koroplast Temizlik Ambalaj
+KRSTL|Kristal Kola
+KRTEK|Karsu Tekstil
+KRVGD|Kervan Gıda
+KSTUR|Kuştur Kuşadası Turizm
+KTLEV|Katılımevim Tasarruf Finansman
+KTSKR|Kütahya Şeker Fabrikası
+KUTPO|Kütahya Porselen
+KUYAS|Kuyaş Yatırım
+KZBGY|Kızılbük GYO
+KZGYO|Kuzugrup GMYO
+LIDER|LDR Turizm
+LIDFA|Lider Faktoring
+LINK|Link Bilgisayar
+LKMNH|Lokman Hekim Sağlık
+LRSHO|Loras Holding
+LUKSK|Lüks Kadife
+MAALT|Marmaris Altınyunus
+MACKO|Mackolik İnternet Hizmetleri
+MAGEN|Margün Enerji
+MAKIM|Makim Makine
+MAKTK|Makina Takım
+MANAS|Manas Enerji Yönetimi
+MARKA|Marka Yatırım Holding
+MARTI|Martı Otel
+MAVI|Mavi Giyim
+MEDTR|Meditera Tıbbi Malzeme
+MEGAP|Mega Polietilen
+MEKAG|Meka Beton
+MEPET|Metro Petrol ve Tesisleri
+MERCN|Mercan Kimya
+MERIT|Merit Turizm
+MERKO|Merko Gıda
+METRO|Metro Holding
+METUR|Metemtur Yatırım
+MHRGY|MHR GMYO
+MIPAZ|Milpa
+MNDRS|Menderes Tekstil
+MNDTR|Mondi Turkey
+MOBTL|Mobiltel İletişim
+MPARK|MLP Sağlık
+MRGYO|Martı GMYO
+MRSHL|Marshall
+MSGYO|Mistral GMYO
+MTRKS|Matriks Bilgi Dağıtım
+MZHLD|Mazhar Zorlu Holding
+NATEN|Naturel Enerji
+NETAS|Netaş Telekom
+NIBAS|Niğbaş Niğde Beton
+NTGAZ|Naturelgaz
+NTHOL|Net Holding
+NUGYO|Nurol GMYO
+NUHCM|Nuh Çimento
+OBASE|Obase Bilgisayar
+OFSYM|Ofis Yem Gıda
+ONCSM|Oncosem Onkolojik Sistemler
+ORCAY|Orçay Ortaköy Çay Sanayi
+ORGE|Orge Enerji Elektrik
+ORMA|Orma Orman Mahsulleri
+OSMEN|Osmanlı Menkul
+OSTIM|Ostim Endüstriyel Yatırım
+OYAKC|Oyak Çimento
+OYLUM|Oylum Sınai Yatırımlar
+OYYAT|Oyak Yatırım Menkul
+OZGYO|Özderici GMYO
+OZKGY|Özak GMYO
+OZRDN|Özerden Ambalaj
+OZSUB|Özsu Balık
+PAGYO|Panora GMYO
+PAMEL|Pamel Elektrik
+PAPIL|Papilon Savunma
+PARSN|Parsan
+PASEU|Pasifik Eurasia Lojistik
+PCILT|PC İletişim Medya
+PEGYO|Pera GMYO
+PEKGY|Peker GMYO
+PENGD|Penguen Gıda
+PETUN|Pınar Et ve Un
+PINSU|Pınar Su
+PKART|Plastikkart
+PKENT|Petrokent Turizm
+PLTUR|Platform Turizm
+PNLSN|Panelsan Çatı Cephe
+PNSUT|Pınar Süt
+POLHO|Polisan Holding
+POLTK|Politeknik Metal
+PRDGS|Pardus Girişim
+PRKAB|Türk Prysmian Kablo
+PRKME|Park Elektrik Madencilik
+PRZMA|Prizma Press Matbaacılık
+PSDTC|Pergamon Dış Ticaret
+PSGYO|Pasifik GMYO
+QUAGR|Qua Granite Hayal Yapı
+RALYH|Ral Yatırım Holding
+RAYSG|Ray Sigorta
+REEDR|Reeder Teknoloji
+RNPOL|Rainbow Polikarbonat
+RODRG|Rodrigo Tekstil
+RTALB|RTA Laboratuvarları
+RUBNS|Rubenis Tekstil
+RYGYO|Reysaş GMYO
+RYSAS|Reysaş Lojistik
+SAFKR|Safkar Ege Soğutmacılık
+SAMAT|Saray Matbaacılık
+SANEL|Sanel Mühendislik
+SANFM|Sanifoam Endüstri
+SANKO|Sanko Pazarlama
+SARKY|Sarkuysan
+SAYAS|Say Yenilenebilir Enerji
+SEGYO|Şeker GMYO
+SEKFK|Şeker Finansal Kiralama
+SEKUR|Sekuro Plastik
+SELEC|Selçuk Ecza Deposu
+SELGD|Selçuk Gıda
+SELVA|Selva Gıda
+SEYKM|Seyitler Kimya
+SILVR|Silverline Endüstri
+SKBNK|Şekerbank
+SKTAS|Söktaş
+SMART|Smartiks Yazılım
+SNGYO|Sinpaş GMYO
+SNICA|Sanica Isı Sanayi
+SNPAM|Sönmez Pamuklu
+SOKE|Söke Değirmencilik
+SONME|Sönmez Filament
+SRVGY|Servet GMYO
+SUMAS|Sumaş Suni Tahta
+SUNTK|Sun Tekstil
+SUWEN|Suwen Tekstil
+TABGD|TAB Gıda
+TARKM|Tarkim Bitki Koruma
+TATEN|Tatlıpınar Enerji Üretim
+TATGD|Tat Gıda
+TBORG|Türk Tuborg
+TDGYO|Trend GMYO
+TEKTU|Tek-Art Turizm
+TERA|Tera Yatırım Menkul Değerler
+TETMT|Tetamat Gıda
+TEZOL|Europap Tezol Kağıt
+TGSAS|TGS Dış Ticaret
+TKNSA|Teknosa İç ve Dış Ticaret
+TLMAN|Trabzon Liman
+TMPOL|Temapol Polimer Plastik
+TMSN|Tümosan Motor ve Traktör
+TNZTP|Tapdi Tınaztepe
+TRCAS|Turcas Petrol
+TRGYO|Torunlar GMYO
+TRILC|Türk İlaç Serum
+TSGYO|TSKB GMYO
+TSKB|T.S.K.B.
+TSPOR|Trabzonspor Sportif
+TTRAK|Türk Traktör
+TUCLK|Tuğçelik
+TUKAS|Tukaş
+TUREX|Tureks Turizm Taşımacılık
+TURGG|Türker Proje Gayrimenkul
+TURSG|Türkiye Sigorta
+UFUK|Ufuk Yatırım
+ULAS|Ulaşlar Turizm Yatırım
+ULUFA|Ulusal Faktoring
+ULUSE|Ulusoy Elektrik
+ULUUN|Ulusoy Un Sanayi
+UNLU|Ünlü Yatırım Holding
+USAK|Uşak Seramik
+UZERB|Üzertaş Boya
+VAKFN|Vakıf Finansal Kiralama
+VAKKO|Vakko Tekstil
+VANGD|Vanet Gıda
+VBTYZ|VBT Yazılım
+VERTU|Verusaturk Girişim
+VERUS|Verusa Holding
+VESBE|Vestel Beyaz Eşya
+VKGYO|Vakıf GMYO
+VKING|Viking Kağıt
+VRGYO|Vera Konsept GMYO
+YAPRK|Yaprak Süt ve Besi Çiftlikleri
+YATAS|Yataş
+YAYLA|Yayla Enerji Üretim Turizm ve İnşaat
+YBTAS|Yiğit Aş İnşaat Malzeme
+YEOTK|Yeo Teknoloji Enerji
+YESIL|Yeşil Yatırım Holding
+YGGYO|Yeni Gimat GMYO
+YGYO|Yeşil GMYO
+YKSLN|Yükselen Çelik
+YONGA|Yonga Mobilya
+YUNSA|Yünsa
+YYAPI|Yeşil Yapı
+YYLGD|Yayla Gıda
+ZEDUR|Zedur Enerji
+ZOREN|Zorlu Enerji
+ZRGYO|Ziraat GMYO`;
+const ALL=[];
+const addC=(m,c)=>{if(!ALL.some(x=>x.m===m&&x.t===c.t))ALL.push(Object.assign(c,{m}))};
+Object.keys(RAW).forEach(m=>RAW[m].split('\n').forEach(l=>{const a=l.split('|');addC(m,m==='TR'?{t:a[0],n:a[1],e:'BIST',s:a[2]}:{t:a[0],n:a[1],e:EX[a[2]]||a[2],s:a[3]})}));
+TR2.split('\n').forEach(l=>{const a=l.split('|');addC('TR',{t:a[0],n:a[1],e:'BIST',s:''})});
+const nz=x=>x.toLowerCase().replace(/ı/g,'i').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const info=(t,m)=>ALL.find(c=>c.t===t&&c.m===m)||{t,m,n:'',e:{TR:'BIST',US:'ABD',EU:'Avrupa'}[m],s:''};
+const inH=(t,m)=>hold.some(x=>x.t===t&&x.m===m),inW=(t,m)=>watch.some(x=>x.t===t&&x.m===m);
+function find(q,f){
+  q=nz(q.trim());if(!q)return[];
+  const pool=f==='mine'?hold.concat(watch).map(x=>info(x.t,x.m)):ALL,r=[];
+  pool.forEach(c=>{
+    if(f!=='all'&&f!=='mine'&&c.m!==f)return;
+    const t=nz(c.t),n=nz(c.n),sc=nz(c.s);let k=-1;
+    if(t.startsWith(q))k=0;else if(n.split(/[\s.\-]+/).some(w=>w.startsWith(q)))k=1;else if(q.length>2&&(n.includes(q)||sc.includes(q)))k=2;
+    if(k>=0)r.push([k,c]);
+  });
+  return r.sort((a,b)=>a[0]-b[0]||a[1].t.length-b[1].t.length).map(x=>x[1]);
+}
+const MC={TR:'#c2413b',US:'#3b6fd4',EU:'#2f9e6e'};
+function row(c){
+  const a=inW(c.t,c.m),b=inH(c.t,c.m),k="'"+c.t+"','"+c.m+"'";
+  return '<div class="li" onclick="openC('+k+')"><span class="av" style="background:'+MC[c.m]+'">'+esc(c.t[0])+'</span><div class="mid"><b>'+esc(c.t)+'</b><small>'+esc([c.e,c.n,c.s].filter(Boolean).join(' • '))+'</small></div><button class="ic '+(a?'on':'')+'" title="İzleme listesi" onclick="event.stopPropagation();tw('+k+')">'+(a?'★':'☆')+'</button><button class="ic '+(b?'on':'')+'" title="Portföy" onclick="event.stopPropagation();th('+k+')">'+(b?'✓':'+')+'</button></div>';
+}
+function tog(arr,key,t,m){
+  const i=arr.findIndex(x=>x.t===t&&x.m===m);
+  if(i<0)arr.push({t,m,q:0});else{if(key==='hold'&&!confirm(t+' portföyden çıkarılsın mı?'))return;arr.splice(i,1)}
+  S.set(key,arr);render();
+}
+const tw=(t,m)=>tog(watch,'watch',t,m),th=(t,m)=>tog(hold,'hold',t,m);
+function openC(t,m){cur={t,m};back=tab;tab='d';render();scrollTo(0,0)}
+function clearQ(silent){qs='';$('#q').value='';$('#qx').style.display='none';if(!silent&&tab==='s'){tab=prev;render()}}
+function go(t){tab=t;clearQ(true);render();scrollTo(0,0)}
+function render(){
+  P={};let h='';
+  if(tab==='home'){
+    h='<h1>Keşfet</h1><p class="sub">Bugünün haberleri ve sektör potansiyeli</p>';
+    h+=sec('Günün önemli haberleri','news','Bugün ('+today()+') küresel piyasaları ve hisseleri etkileyebilecek en önemli 5 haberi seç. Her biri için şunları yaz: **Haber**, **Etkilenen sektör ve hisseler**, **Olası etki** (pozitif, negatif, belirsiz) ve nedeni. Portföyümdeki hisseler: '+hs()+'. Bunları ilgilendiren haber varsa öne çıkar.');
+    h+='<h2>Sektör analizleri</h2>'+chips(SEC,sel,k=>'sel='+k+';render()');
+    h+=sec(SEC[sel],'sec'+sel,SEC[sel]+' sektörünü analiz et: büyüme dinamikleri, ana riskler. Sonra ABD, Avrupa ve Türkiye borsalarından (varsa) toplam 8-10 aday şirketi borsaya göre grupla; her biri için kod, ne yaptığı, potansiyel ve ana risk yaz. Al/sat deme.');
+  }else if(tab==='port'){
+    h='<h1>Portföyüm</h1><p class="sub">Arama sonuçlarında ☆ izleme listesine, + portföye ekler</p>'+chips(['Sahip olduklarım','İzleme listem'],pt,k=>'pt='+k+';render()');
+    const ls=pt?watch:hold;
+    h+=ls.length?ls.map(x=>row(info(x.t,x.m))).join(''):'<p class="mut" style="margin:18px 0">Liste boş. Arama çubuğuna şirket adı yaz, ☆ veya + ile ekle.</p>';
+    if(!pt){
+      if(hold.length)h+=sec('Tüm portföy raporu','all','Portföyüm: '+hold.map(x=>x.t+' ('+x.m+(x.q?', '+x.q+' adet':'')+')').join(', ')+'. Şunları analiz et: sektör ve ülke yoğunlaşması, ortak riskler, bu portföyü etkileyebilecek güncel haberler, takip edilmesi gerekenler. Al/sat deme.');
+      h+='<div class="card"><h3>Elle ekle veya adet gir</h3><p class="mut" style="margin:4px 0">Listede olmayan kodlar için de çalışır.</p><input id="ft" placeholder="Kod (ör. NVDA, THYAO)" autocapitalize="characters"><select id="fm"><option value="US">Amerika</option><option value="TR">Borsa İstanbul</option><option value="EU">Avrupa</option></select><input id="fq" type="number" inputmode="decimal" placeholder="Adet (isteğe bağlı)"><div class="row" style="margin:8px 0 0"><span></span><button onclick="add()">Kaydet</button></div></div>';
+    }
+  }else if(tab==='mkt'){
+    h='<h1>Piyasalar</h1><p class="sub">Portföyünde olmayan şirketler</p>';
+    h+=chips(Object.values(MK),Object.keys(MK).indexOf(mk),k=>"mk='"+Object.keys(MK)[k]+"';render()");
+    h+=chips(['Tüm sektörler'].concat(SEC),msel+1,k=>'msel='+(k-1)+';render()');
+    h+=sec(MK[mk]+': '+(msel<0?'öne çıkan şirketler':SEC[msel]),'mk'+mk+msel,MK[mk]+' piyasasında '+(msel<0?'farklı sektörlerden':SEC[msel]+' alanında')+' önümüzdeki 1-3 yılda büyüme potansiyeli taşıyan 10-12 şirketi sektörüne göre grupla. Portföyümdekileri ('+hs()+') listeleme. Her biri için kod, kısa gerekçe, ana risk ve değerleme notu yaz. Al/sat deme.');
+  }else if(tab==='fut'){
+    h='<h1>Gelecek</h1><p class="sub">Haberler ve teknoloji trendleriyle ileri dönem analizi</p>';
+    h+=chips(HZ,hz,k=>'hz='+k+';render()');
+    h+=sec('Ufuk: '+HZ[hz],'fut'+hz,'Güncel haberleri ve dünya teknolojilerindeki gelişmeleri takip ederek önümüzdeki '+HZ[hz]+' için analiz yap: hangi teknolojiler olgunlaşıyor, hangi sektörler kazanır veya risk altında olur, hangi şirket türleri öne çıkabilir (örnek şirketler ver), olası senaryolar (iyimser, temel, kötümser) ve riskler. Portföyüm: '+hs()+'. Bu portföyün bu trendlerle ilişkisini de değerlendir. Al/sat deme.');
+  }else if(tab==='s'){
+    const F=[['all','Tümü'],['mine','Portföyüm'],['TR','BIST'],['US','ABD'],['EU','Avrupa']];
+    h=chips(F.map(f=>f[1]),F.findIndex(f=>f[0]===flt),k=>"flt='"+F[k][0]+"';render()");
+    const r=find(qs,flt);
+    if(r.length)['TR','US','EU'].forEach(m=>{const x=r.filter(c=>c.m===m);if(x.length)h+='<h2>'+MK[m]+'</h2>'+x.slice(0,8).map(row).join('')+(x.length>8?'<p class="mut" style="margin-top:8px">+'+(x.length-8)+' sonuç daha, aramayı daralt.</p>':'')});
+    else h+='<p class="mut" style="margin:18px 0">Listede “'+esc(qs)+'” bulunamadı.</p>';
+    h+=sec('Yapay zekayla ara','ai_'+cid(qs),'Arama: “'+qs+'”. Bu aramayla doğrudan ilgili şirketleri bul. Önce konuyu 2-3 cümleyle özetle. Arama tek bir şirket veya hisse kodu ise önce o şirketin kısa raporunu yaz, sonra rakiplerini ve benzer şirketleri listele. Konu bir sektör veya tema ise ABD, Avrupa ve Türkiye borsalarından konuyla doğrudan ilgili 8-12 şirketi borsaya göre grupla. Her şirket için: kod, ne yaptığı, bu konudaki gücü, potansiyel ve ana risk. Alakasız şirket ekleme. Al/sat deme.');
+  }else if(tab==='d'){
+    const c=info(cur.t,cur.m),k="'"+c.t+"','"+c.m+"'";
+    h='<a onclick="tab=back;render()" style="font-size:15px">← Geri</a><h1 style="margin-top:12px">'+esc(c.t)+'</h1><p class="sub">'+esc([c.e,c.n,c.s].filter(Boolean).join(' • '))+'</p>';
+    h+='<div class="row" style="justify-content:flex-start"><button class="ghost" onclick="tw('+k+')">'+(inW(c.t,c.m)?'★ İzleniyor':'☆ İzle')+'</button><button class="ghost" onclick="th('+k+')">'+(inH(c.t,c.m)?'✓ Portföyde':'+ Portföye ekle')+'</button></div>';
+    h+=sec('Şirket analizi','d_'+c.m+cid(c.t),c.t+' ('+MK[c.m]+(c.n?', '+c.n:'')+') için rapor hazırla: şirketin ne yaptığı, son bilanço ve haberler, büyüme potansiyeli, ana riskler, değerleme notu ve 3-5 rakip veya benzer şirket (kod ve borsayla). Portföyümdeki hisseler: '+hs()+'. Bu şirketin portföyümle ilişkisini de kısaca yaz. Al/sat deme.');
+  }else{
+    h='<h1>Ayarlar</h1><div class="card"><h3>Gemini API anahtarı</h3><p class="mut" style="margin:6px 0">aistudio.google.com/apikey adresinden ücretsiz alabilirsin. Anahtar yalnızca bu cihazda saklanır.</p><input id="key" type="password" placeholder="API anahtarı" value="'+esc(S.get('key',''))+'"><input id="mdl" placeholder="Model" value="'+esc(S.get('model',DM))+'"><label class="mut" style="display:block;margin:8px 0"><input type="checkbox" id="srch" style="width:auto;margin-right:8px" '+(S.get('srch',true)?'checked':'')+'>Güncel arama (Google Search) kullan</label><label class="mut" style="display:block;margin:8px 0"><input type="checkbox" id="auto" style="width:auto;margin-right:8px" '+(S.get('auto',false)?'checked':'')+'>Haberleri açılışta yenile (3 saatten eskiyse)</label><div class="row" style="margin:8px 0 0"><button class="ghost" onclick="wipe()">Analizleri temizle</button><button onclick="saveSet()">Kaydet</button></div></div>';
+  }
+  h+='<p class="note">Yapay zeka çıktısıdır, yatırım tavsiyesi değildir. Hata yapabilir, karar vermeden önce resmi kaynaklardan doğrula.</p>';
+  $('#v').innerHTML=h;
+  $('#nav').innerHTML=TABS.map(t=>'<button class="'+(tab===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+'</button>').join('');
+  Object.keys(P).forEach(i=>run(i,false));
+  if(tab==='d'){const k='d_'+cur.m+cid(cur.t);if(!S.get('c_'+k,null)&&S.get('key','')&&!L[k])run(k,true)}
+  if(tab==='home'&&S.get('auto',false)&&S.get('key','')&&!nb){const c=S.get('c_news',null);if(!c||Date.now()-c.d>1.08e7){nb=1;run('news',true).finally(()=>nb=0)}}
+}
+$('#q').addEventListener('input',e=>{
+  qs=e.target.value;$('#qx').style.display=qs?'':'none';
+  if(qs.trim()){if(tab!=='s'&&tab!=='d')prev=tab;tab='s';render()}
+  else if(tab==='s'){tab=prev;render()}
+});
+function add(){const t=$('#ft').value.trim().toUpperCase(),m=$('#fm').value,q=+$('#fq').value||0;if(!t)return;const x=hold.find(h=>h.t===t&&h.m===m);if(x)x.q=q;else hold.push({t,m,q});S.set('hold',hold);render()}
+function del(k){if(confirm('Bu hisse listeden silinsin mi?')){hold.splice(k,1);S.set('hold',hold);render()}}
+function saveSet(){S.set('key',$('#key').value.trim());S.set('model',$('#mdl').value.trim()||DM);S.set('srch',$('#srch').checked);S.set('auto',$('#auto').checked);alert('Kaydedildi')}
+function wipe(){if(confirm('Kayıtlı tüm analizler silinsin mi?')){try{Object.keys(localStorage).filter(k=>k.startsWith('c_')).forEach(k=>localStorage.removeItem(k))}catch{}render()}}
+render();
+</script>
+</body>
+</html>
